@@ -133,6 +133,31 @@ def _encode_image_previews(observation: Observation) -> tuple[list[ImagePreview]
     return previews, warnings
 
 
+def _inference_finished_payload(response: InferenceResponse) -> dict[str, Any]:
+    action_rows = len(response.action_chunk)
+    action_dim = len(response.action_chunk[0]) if action_rows else 0
+    return {
+        "session_id": response.session_id,
+        "step_index": response.step_index,
+        "policy_type": response.policy_type,
+        "action_shape": [action_rows, action_dim],
+        "attention_layers": len(response.attention_summary),
+        "image_previews": [
+            {
+                "camera": preview.camera,
+                "width": preview.width,
+                "height": preview.height,
+                "shape": preview.shape,
+                "source": preview.source,
+            }
+            for preview in response.image_previews
+        ],
+        "trace_path": response.trace_path,
+        "timings_ms": response.timings_ms,
+        "warnings": response.warnings,
+    }
+
+
 class RuntimeService:
     def __init__(self, runs_root: str = "runs", event_callback: EventCallback | None = None):
         self.trace_store = TraceStore(runs_root)
@@ -284,7 +309,7 @@ class RuntimeService:
             timings_ms=payload["timings_ms"],
             warnings=output.warnings,
         )
-        self.emit("inference_finished", response.model_dump())
+        self.emit("inference_finished", _inference_finished_payload(response))
         return response
 
     def trace_step(self, session_id: str, step_index: int) -> dict:

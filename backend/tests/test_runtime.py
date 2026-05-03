@@ -30,7 +30,8 @@ class RuntimeServiceTests(unittest.TestCase):
 
     def test_fake_policy_inference_writes_trace_and_normalizes_attribution(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as tmpdir:
-            service = RuntimeService(runs_root=tmpdir)
+            events = []
+            service = RuntimeService(runs_root=tmpdir, event_callback=lambda event_type, payload: events.append((event_type, payload)))
             status = service.load_model(
                 ModelSpec(
                     policy_type="smolvla",
@@ -79,6 +80,14 @@ class RuntimeServiceTests(unittest.TestCase):
                 [item["data_url"] for item in trace["image_previews"]],
                 [item.data_url for item in response.image_previews],
             )
+
+            finished_payload = [payload for event_type, payload in events if event_type == "inference_finished"][-1]
+            self.assertEqual(finished_payload["action_shape"], [8, 7])
+            self.assertEqual(
+                [item["camera"] for item in finished_payload["image_previews"]],
+                ["front", "wrist"],
+            )
+            self.assertNotIn("data_url", finished_payload["image_previews"][0])
 
     def test_inference_requires_loaded_model(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as tmpdir:
