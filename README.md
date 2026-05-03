@@ -132,11 +132,13 @@ Run:
 npm.cmd run dev
 ```
 
-Run both services:
+Run both services in one development terminal:
 
 ```powershell
 .\scripts\start_all.ps1
 ```
+
+This starts the backend and frontend in the same terminal so logs and errors are visible while debugging. Keep the terminal open while developing; press `Ctrl+C` or close the terminal to stop both services.
 
 The UI expects the backend at `http://127.0.0.1:8001` unless `VITE_API_BASE_URL` is set.
 
