@@ -212,6 +212,9 @@ class RuntimeService:
     def open_dataset(self, request: DatasetOpenRequest) -> DatasetOpenResponse:
         self.emit("dataset_opening", request.model_dump())
         response = self.dataset.open(request)
+        reset = getattr(self.adapter, "reset_runtime_state", None)
+        if callable(reset):
+            reset()
         self.emit("dataset_opened", response.model_dump())
         return response
 

@@ -144,6 +144,9 @@ export function App() {
       });
       setDatasetInfo(response);
       setInputMode("dataset");
+      setSessionId(null);
+      setStepIndex(0);
+      setResult(null);
       setSpec((current) => {
         const stateSchema = featureSchema(response.features, "observation.state", "state");
         const actionSchema = featureSchema(response.features, "action", "action");

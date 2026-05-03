@@ -58,6 +58,9 @@ class PolicyAdapter:
     def missing_input_keys(self, observation: Observation) -> list[str]:
         return []
 
+    def reset_runtime_state(self) -> None:
+        return None
+
 
 def decode_frame(value: str, size: tuple[int, int] = (160, 120)) -> np.ndarray:
     if value.startswith("synthetic://"):
@@ -339,6 +342,7 @@ class LeRobotPolicyAdapter(PolicyAdapter):
             if self.preprocessor is not None:
                 batch = self.preprocessor(batch)
             if hasattr(self.policy, "select_action"):
+                self.reset_runtime_state()
                 output = self.policy.select_action(batch)
             elif hasattr(self.policy, "predict_action_chunk"):
                 output = self.policy.predict_action_chunk(batch)
@@ -382,6 +386,17 @@ class LeRobotPolicyAdapter(PolicyAdapter):
 
     def close(self) -> None:
         self.recorder.close()
+
+    def reset_runtime_state(self) -> None:
+        if self.policy is None:
+            return
+        for policy in _iter_policy_objects(self.policy):
+            _clear_action_queue(getattr(policy, "_action_queue", None))
+            queues = getattr(policy, "_queues", None)
+            if isinstance(queues, dict):
+                for key, queue in queues.items():
+                    if _is_action_queue_key(key):
+                        _clear_action_queue(queue)
 
     def _configure_device_and_dtype(self) -> None:
         if self.policy is None:
@@ -561,3 +576,34 @@ def make_policy_adapter(spec: ModelSpec) -> PolicyAdapter:
     if spec.runtime_mode == "fake":
         return FakePolicyAdapter(spec)
     return LeRobotPolicyAdapter(spec)
+
+
+def _clear_action_queue(queue: Any) -> None:
+    if hasattr(queue, "clear"):
+        try:
+            queue.clear()
+        except Exception:
+            pass
+
+
+def _is_action_queue_key(key: Any) -> bool:
+    text = str(key).lower()
+    return text == "action" or text.startswith("action.") or text.endswith(".action")
+
+
+def _iter_policy_objects(policy: Any, seen: set[int] | None = None, depth: int = 0):
+    if policy is None or depth > 3:
+        return
+    if seen is None:
+        seen = set()
+    identity = id(policy)
+    if identity in seen:
+        return
+    seen.add(identity)
+    yield policy
+    for attribute in ("base_model", "model", "module", "policy"):
+        try:
+            child = getattr(policy, attribute, None)
+        except Exception:
+            continue
+        yield from _iter_policy_objects(child, seen, depth + 1)

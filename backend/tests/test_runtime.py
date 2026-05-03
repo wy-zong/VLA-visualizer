@@ -5,6 +5,7 @@ import os
 import sys
 import types
 import unittest
+from collections import deque
 from pathlib import Path
 from unittest.mock import patch
 
@@ -286,6 +287,31 @@ class RuntimeServiceTests(unittest.TestCase):
         output = adapter.infer(Observation(language_instruction="task"), capture_attention=False)
 
         self.assertEqual(calls, ["pre", "select:processed", "post"])
+        self.assertEqual(output.action_chunk.tolist(), [[1.0, 1.0]])
+
+    def test_lerobot_adapter_clears_cached_actions_before_select_action(self) -> None:
+        calls: list[str] = []
+
+        class FakePolicy:
+            def __init__(self) -> None:
+                self._action_queue = deque([torch.full((1, 2), 9.0)])
+                self._queues = {"action": deque([torch.full((1, 2), 8.0)])}
+
+            def select_action(self, batch):
+                if self._action_queue:
+                    return self._action_queue.popleft()
+                if self._queues["action"]:
+                    return self._queues["action"].popleft()
+                calls.append("forward")
+                return torch.ones(1, 2)
+
+        adapter = LeRobotPolicyAdapter(ModelSpec(policy_type="smolvla", runtime_mode="lerobot"))
+        adapter.policy = FakePolicy()
+        adapter.policy_config = object()
+
+        output = adapter.infer(Observation(language_instruction="task"), capture_attention=False)
+
+        self.assertEqual(calls, ["forward"])
         self.assertEqual(output.action_chunk.tolist(), [[1.0, 1.0]])
 
     def test_lerobot_adapter_does_not_fabricate_attention_heatmaps(self) -> None:
