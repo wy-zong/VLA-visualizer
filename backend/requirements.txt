@@ -1,0 +1,16 @@
+fastapi>=0.111
+uvicorn[standard]>=0.30
+pydantic>=2.8
+numpy>=2.0,<2.3
+pandas>=2.2
+pillow>=10.0
+opencv-python>=4.9
+torch>=2.7,<2.11
+torchvision>=0.22,<0.26
+huggingface-hub>=0.24
+peft>=0.12
+lerobot>=0.5.1
+num2words>=0.5.13
+zarr>=2.18
+pyarrow>=16.0,<24
+setuptools>=71,<81
