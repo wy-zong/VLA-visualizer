@@ -1,18 +1,24 @@
 from __future__ import annotations
 
+import base64
+import io
 from time import perf_counter
-from typing import Callable
+from typing import Any, Callable
+
+import numpy as np
+from PIL import Image
 
 from .attribution import compute_ablation_attribution
 from .environment import check_environment, dependency_errors_for_real_models
 from .inputs import DatasetManager, LiveManager
 from .logging_utils import configure_logging
-from .policies import PolicyAdapter, make_policy_adapter, observation_from_payload
+from .policies import Observation, PolicyAdapter, make_policy_adapter, observation_from_payload
 from .schemas import (
     AttentionResponse,
     AttributionResponse,
     DatasetOpenRequest,
     DatasetOpenResponse,
+    ImagePreview,
     InferenceRequest,
     InferenceResponse,
     InputMode,
@@ -26,6 +32,7 @@ from .trace_store import TraceStore
 
 EventCallback = Callable[[str, dict], None]
 logger = configure_logging()
+PREVIEW_MAX_SIZE = (360, 270)
 
 POSE_PLACEHOLDER_SCHEMAS = {
     ("x", "y", "z", "roll", "pitch", "yaw"),
@@ -68,6 +75,62 @@ def _resolved_action_schema(spec: ModelSpec, action_dim: int) -> tuple[list[str]
             "displaying generic action dimensions."
         )
     return _generic_action_schema(action_dim), warnings
+
+
+def _preview_array(frame: Any) -> tuple[np.ndarray, list[int]]:
+    array = np.asarray(frame)
+    shape = [int(item) for item in array.shape]
+    if array.size == 0:
+        raise ValueError("empty frame")
+
+    if array.ndim == 4:
+        array = array[0]
+    if array.ndim == 3 and array.shape[0] in (1, 3, 4) and array.shape[-1] not in (1, 3, 4):
+        array = np.moveaxis(array, 0, -1)
+
+    if array.ndim == 3 and array.shape[-1] == 1:
+        array = array[..., 0]
+    elif array.ndim == 3 and array.shape[-1] > 4:
+        array = array[..., :3]
+    elif array.ndim not in (2, 3):
+        raise ValueError(f"unsupported frame rank {array.ndim}")
+
+    if np.issubdtype(array.dtype, np.floating):
+        array = np.nan_to_num(array.astype(np.float32), nan=0.0, posinf=1.0, neginf=0.0)
+        if array.size and float(array.max()) <= 1.0:
+            array = array * 255.0
+
+    return np.clip(array, 0, 255).astype(np.uint8), shape
+
+
+def _encode_image_previews(observation: Observation) -> tuple[list[ImagePreview], list[str]]:
+    previews: list[ImagePreview] = []
+    warnings: list[str] = []
+    source = observation.metadata.get("source")
+    source_text = str(source) if source is not None else "observation"
+
+    for camera, frame in sorted(observation.frames.items()):
+        try:
+            array, shape = _preview_array(frame)
+            image = Image.fromarray(array).convert("RGB")
+            image.thumbnail(PREVIEW_MAX_SIZE, Image.Resampling.LANCZOS)
+            buffer = io.BytesIO()
+            image.save(buffer, format="JPEG", quality=82, optimize=True)
+            encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+            previews.append(
+                ImagePreview(
+                    camera=camera,
+                    data_url=f"data:image/jpeg;base64,{encoded}",
+                    width=image.width,
+                    height=image.height,
+                    shape=shape,
+                    source=source_text,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - preview failure should not block inference.
+            warnings.append(f"Unable to encode image preview for {camera}: {type(exc).__name__}: {exc}")
+
+    return previews, warnings
 
 
 class RuntimeService:
@@ -177,6 +240,8 @@ class RuntimeService:
         action_dim = int(output.action_chunk.shape[-1]) if output.action_chunk.ndim else 1
         action_schema, schema_warnings = _resolved_action_schema(self.status.active_model, action_dim)
         output.warnings.extend(schema_warnings)
+        image_previews, preview_warnings = _encode_image_previews(observation)
+        output.warnings.extend(preview_warnings)
         attribution = None
         if request.run_attribution:
             self.emit("attribution_started", {"session_id": session_id, "step_index": step_index})
@@ -193,6 +258,7 @@ class RuntimeService:
             "action_chunk": output.action_chunk.tolist(),
             "action_schema": action_schema,
             "attention_summary": [item.model_dump() for item in output.attention],
+            "image_previews": [item.model_dump() for item in image_previews],
             "attribution": attribution.model_dump() if attribution else None,
             "timings_ms": {**output.timings_ms, "total": (perf_counter() - started) * 1000.0},
             "warnings": output.warnings,
@@ -213,6 +279,7 @@ class RuntimeService:
             action_schema=action_schema,
             attribution=attribution,
             attention_summary=output.attention,
+            image_previews=image_previews,
             trace_path=str(trace_path),
             timings_ms=payload["timings_ms"],
             warnings=output.warnings,

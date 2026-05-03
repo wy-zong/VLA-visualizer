@@ -93,6 +93,15 @@ export interface AttentionLayer {
   score: number;
 }
 
+export interface ImagePreview {
+  camera: string;
+  data_url: string;
+  width: number;
+  height: number;
+  shape: number[];
+  source?: string | null;
+}
+
 export interface InferenceRequest {
   session_id?: string | null;
   input_mode: InputMode;
@@ -113,6 +122,7 @@ export interface InferenceResponse {
   action_schema: string[];
   attribution?: AttributionResult | null;
   attention_summary: AttentionLayer[];
+  image_previews: ImagePreview[];
   trace_path: string;
   timings_ms: Record<string, number>;
   warnings: string[];

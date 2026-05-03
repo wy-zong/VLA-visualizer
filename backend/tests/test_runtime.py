@@ -23,6 +23,11 @@ TEMP_ROOT.mkdir(exist_ok=True)
 
 
 class RuntimeServiceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.environment_patch = patch("app.model_runtime.check_environment", return_value=[])
+        self.environment_patch.start()
+        self.addCleanup(self.environment_patch.stop)
+
     def test_fake_policy_inference_writes_trace_and_normalizes_attribution(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as tmpdir:
             service = RuntimeService(runs_root=tmpdir)
@@ -61,6 +66,19 @@ class RuntimeServiceTests(unittest.TestCase):
                 places=5,
             )
             self.assertGreater(len(response.attention_summary), 0)
+            self.assertEqual([item.camera for item in response.image_previews], ["front", "wrist"])
+            self.assertTrue(all(item.data_url.startswith("data:image/jpeg;base64,") for item in response.image_previews))
+            self.assertTrue(all(item.width > 0 and item.height > 0 for item in response.image_previews))
+
+            trace = service.trace_step(response.session_id, response.step_index)
+            self.assertEqual(
+                [item["camera"] for item in trace["image_previews"]],
+                [item.camera for item in response.image_previews],
+            )
+            self.assertEqual(
+                [item["data_url"] for item in trace["image_previews"]],
+                [item.data_url for item in response.image_previews],
+            )
 
     def test_inference_requires_loaded_model(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as tmpdir:

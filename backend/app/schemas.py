@@ -134,6 +134,15 @@ class AttentionLayer(BaseModel):
     score: float = 0.0
 
 
+class ImagePreview(BaseModel):
+    camera: str
+    data_url: str
+    width: int
+    height: int
+    shape: list[int] = Field(default_factory=list)
+    source: str | None = None
+
+
 class InferenceResponse(BaseModel):
     session_id: str
     step_index: int
@@ -142,6 +151,7 @@ class InferenceResponse(BaseModel):
     action_schema: list[str] = Field(default_factory=list)
     attribution: AttributionResult | None = None
     attention_summary: list[AttentionLayer] = Field(default_factory=list)
+    image_previews: list[ImagePreview] = Field(default_factory=list)
     trace_path: str
     timings_ms: dict[str, float] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)

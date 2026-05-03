@@ -2,6 +2,7 @@ import { Database, Gauge, Play, RefreshCw, RotateCcw, Save, Settings2, Video } f
 import { useEffect, useMemo, useState } from "react";
 import { getModelStatus, loadModel, openDataset, runInference, startLive, websocketUrl } from "./api";
 import { ActionChart } from "./components/ActionChart";
+import { AttentionExplorer } from "./components/AttentionExplorer";
 import { ContributionBars } from "./components/ContributionBars";
 import { StatusPanel } from "./components/StatusPanel";
 import type { DatasetOpenResponse, InferenceResponse, InputMode, ModelSpec, ModelStatus, WebSocketEvent } from "./types";
@@ -194,7 +195,7 @@ export function App() {
         state: inputMode === "dataset" ? [] : stateValues,
         frames: {},
         run_attribution: true,
-        capture_attention: false,
+        capture_attention: true,
         seed: 0,
       });
       setResult(response);
@@ -390,6 +391,7 @@ export function App() {
             <ContributionBars title="Camera Contribution" items={result?.attribution?.cameras ?? []} />
             <ContributionBars title="Modality Contribution" items={result?.attribution?.modalities ?? []} />
           </div>
+          <AttentionExplorer imagePreviews={result?.image_previews ?? []} attention={result?.attention_summary ?? []} />
 
           <section className="panel timeline-panel">
             <div className="panel-title">
